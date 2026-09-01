@@ -1,4 +1,5 @@
 import React from "react";
+import { isPrivilegedRole } from "@/lib/rbac";
 import { getOccurredAt, isOutsideAllowedWindow } from "./use-fluid-grid";
 import { SingleCellInput } from "./single-cell-input";
 import { MultiItemSheetCell } from "./multi-item-sheet-cell";
@@ -47,7 +48,7 @@ export default function GridRow({
 }: GridRowProps) {
   // Per-row lock: strictly bounded by the +/- 24h rolling window.
   // The shift-lock is bypassed for cells within this window to allow retroactive/future edits.
-  const isPrivileged = currentUser?.role === "ADMIN" || currentUser?.role === "DEVELOPER";
+  const isPrivileged = isPrivilegedRole(currentUser?.role);
   const rowTimestamp = getOccurredAt(targetDate, hour);
   const isWindowLocked = isOutsideAllowedWindow(rowTimestamp);
   const isRowReadOnly = isPrivileged ? false : isWindowLocked;

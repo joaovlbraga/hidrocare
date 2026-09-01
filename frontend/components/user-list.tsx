@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { KeyRound, ShieldAlert, Search, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { isPrivilegedRole } from "@/lib/rbac";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,7 +49,7 @@ export function UserList() {
     apiFetch("/auth/me")
       .then((user) => {
         setRole(user.role);
-        if (user.role === "ADMIN" || user.role === "DEVELOPER") {
+        if (isPrivilegedRole(user.role)) {
           return Promise.all([user.role, apiFetch("/auth/users")]);
         }
         return Promise.reject("Unauthorized");

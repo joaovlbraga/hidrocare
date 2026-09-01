@@ -12,6 +12,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Alert } from "@/components/ui/alert";
 
 import { useFluidGrid, getOccurredAt, isOutsideAllowedWindow, SHIFT_HOURS } from "./use-fluid-grid";
+import { isPrivilegedRole } from "@/lib/rbac";
 import { FluidRecord, DailySpreadsheetPayload } from "./types";
 import GridHeader from "./grid-header";
 import GridRow from "./grid-row";
@@ -54,7 +55,7 @@ export function ClinicalSpreadsheet({ patientId, targetDate }: ClinicalSpreadshe
   const isPartialWindowLock = lockedByWindowCount > 0 && lockedByWindowCount < SHIFT_HOURS.length;
   const isFullWindowLock = lockedByWindowCount === SHIFT_HOURS.length;
 
-  const isPrivileged = grid.currentUser?.role === "ADMIN" || grid.currentUser?.role === "DEVELOPER";
+  const isPrivileged = isPrivilegedRole(grid.currentUser?.role);
 
   return (
     <TooltipProvider delayDuration={150}>

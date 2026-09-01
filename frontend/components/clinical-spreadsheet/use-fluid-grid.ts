@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, KeyboardEvent } from "react";
 import { apiFetch } from "@/lib/api";
+import { isPrivilegedRole } from "@/lib/rbac";
 import { FluidRecord, DailySpreadsheetPayload, CurrentUser, VitalSignRecord } from "./types";
 
 export const SHIFT_HOURS = [
@@ -227,7 +228,10 @@ export function useFluidGrid(patientId: number, targetDate: string) {
             triggerSuccess(cellKey);
           } else {
             // Guard: reject creation if the cell's timestamp is outside the allowed window.
-            if (isOutsideAllowedWindow(occurredAt)) {
+            // Privileged roles (ADMIN/DEVELOPER) bypass this client-side check — the backend
+            // enforces the same rule via assert_can_create_at and will allow the bypass there.
+            const isPrivileged = isPrivilegedRole(currentUser?.role);
+            if (!isPrivileged && isOutsideAllowedWindow(occurredAt)) {
               setErrorMap((prev) => ({ ...prev, [cellKey]: true }));
               return;
             }
@@ -245,7 +249,8 @@ export function useFluidGrid(patientId: number, targetDate: string) {
             const createdRecord: FluidRecord = {
               id: res.id,
               patient_id: patientId,
-              registered_by_id: 0,
+              registered_by_id: currentUser?.id ?? 0,
+              registered_by_name: currentUser?.username ?? null,
               direction,
               category,
               volume_ml: parsedVol,
@@ -265,7 +270,7 @@ export function useFluidGrid(patientId: number, targetDate: string) {
         setSavingMap((prev) => ({ ...prev, [cellKey]: false }));
       }
     },
-    [fluidsByHourCategoryMap, patientId, targetDate, triggerSuccess, refreshDailyBalance, savingMap]
+    [fluidsByHourCategoryMap, patientId, targetDate, triggerSuccess, refreshDailyBalance, savingMap, currentUser]
   );
 
   const handleVitalCellSave = useCallback(
@@ -293,7 +298,10 @@ export function useFluidGrid(patientId: number, targetDate: string) {
         const parsedValue = field === "blood_pressure" ? trimmed || null : (trimmed === "" ? null : parseFloat(trimmed));
 
         // Guard: reject creation if the cell's timestamp is outside the allowed window.
-        if (isOutsideAllowedWindow(occurredAt)) {
+        // Privileged roles (ADMIN/DEVELOPER) bypass this client-side check — the backend
+        // enforces the same rule via assert_can_create_at and will allow the bypass there.
+        const isPrivileged = isPrivilegedRole(currentUser?.role);
+        if (!isPrivileged && isOutsideAllowedWindow(occurredAt)) {
           setErrorMap((prev) => ({ ...prev, [cellKey]: true }));
           setSavingMap((prev) => ({ ...prev, [cellKey]: false }));
           return;
@@ -325,7 +333,7 @@ export function useFluidGrid(patientId: number, targetDate: string) {
         setSavingMap((prev) => ({ ...prev, [cellKey]: false }));
       }
     },
-    [vitalsByHourMap, patientId, targetDate, triggerSuccess, savingMap]
+    [vitalsByHourMap, patientId, targetDate, triggerSuccess, savingMap, currentUser]
   );
 
   const handleAddMultiItemRecord = useCallback(
@@ -338,7 +346,10 @@ export function useFluidGrid(patientId: number, targetDate: string) {
     ) => {
       const occurredAt = getOccurredAt(targetDate, hour);
       // Guard: reject creation if the timestamp is outside the allowed window.
-      if (isOutsideAllowedWindow(occurredAt)) {
+      // Privileged roles (ADMIN/DEVELOPER) bypass this client-side check — the backend
+      // enforces the same rule via assert_can_create_at and will allow the bypass there.
+      const isPrivileged = isPrivilegedRole(currentUser?.role);
+      if (!isPrivileged && isOutsideAllowedWindow(occurredAt)) {
         throw new Error("Não é possível registrar eventos fora da janela de 24 horas permitida.");
       }
       const payloadVol = volumeRaw.trim() === "" ? null : volumeRaw.trim();
@@ -365,7 +376,8 @@ export function useFluidGrid(patientId: number, targetDate: string) {
       const createdRecord: FluidRecord = {
         id: res.id,
         patient_id: patientId,
-        registered_by_id: 0,
+        registered_by_id: currentUser?.id ?? 0,
+        registered_by_name: currentUser?.username ?? null,
         direction,
         category,
         volume_ml: Number.isFinite(updatedVol) ? updatedVol : null,
@@ -377,7 +389,7 @@ export function useFluidGrid(patientId: number, targetDate: string) {
       setFluids((prev) => [...prev, createdRecord]);
       refreshDailyBalance();
     },
-    [patientId, targetDate, refreshDailyBalance]
+    [patientId, targetDate, refreshDailyBalance, currentUser]
   );
 
   const handleUpdateRecord = useCallback(
@@ -422,7 +434,10 @@ export function useFluidGrid(patientId: number, targetDate: string) {
     ) => {
       const occurredAt = getOccurredAt(targetDate, hour);
       // Guard: reject creation if the timestamp is outside the allowed window.
-      if (isOutsideAllowedWindow(occurredAt)) {
+      // Privileged roles (ADMIN/DEVELOPER) bypass this client-side check — the backend
+      // enforces the same rule via assert_can_create_at and will allow the bypass there.
+      const isPrivileged = isPrivilegedRole(currentUser?.role);
+      if (!isPrivileged && isOutsideAllowedWindow(occurredAt)) {
         throw new Error("Não é possível registrar eventos fora da janela de 24 horas permitida.");
       }
       const res = await apiFetch("/balances/records", {
@@ -439,7 +454,8 @@ export function useFluidGrid(patientId: number, targetDate: string) {
       const createdRecord: FluidRecord = {
         id: res.id,
         patient_id: patientId,
-        registered_by_id: 0,
+        registered_by_id: currentUser?.id ?? 0,
+        registered_by_name: currentUser?.username ?? null,
         direction: "INPUT",
         category,
         volume_ml: volumeMl,
@@ -450,7 +466,7 @@ export function useFluidGrid(patientId: number, targetDate: string) {
       setFluids((prev) => [...prev, createdRecord]);
       refreshDailyBalance();
     },
-    [patientId, targetDate, refreshDailyBalance]
+    [patientId, targetDate, refreshDailyBalance, currentUser]
   );
 
   const handleDeleteRecord = useCallback(
