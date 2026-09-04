@@ -42,6 +42,7 @@ type Patient = {
   health_insurance?: string;
   is_admitted: boolean;
   is_active: boolean;
+  is_buffer?: boolean;
 };
 
 export default function PatientsPage() {
@@ -79,10 +80,10 @@ export default function PatientsPage() {
   });
 
   const selectedUti = watch("uti");
-  const occupiedBedsCreate = patients?.filter(p => (p.uti || "UTI 1") === selectedUti).map(p => p.bed) || [];
+  const occupiedBedsCreate = patients?.filter(p => !p.is_buffer && (p.uti || "UTI 1") === selectedUti).map(p => p.bed) || [];
 
   const selectedEditUti = watchEdit("uti");
-  const occupiedBedsEdit = patients?.filter(p => (p.uti || "UTI 1") === selectedEditUti && p.id !== editingPatient?.id).map(p => p.bed) || [];
+  const occupiedBedsEdit = patients?.filter(p => !p.is_buffer && (p.uti || "UTI 1") === selectedEditUti && p.id !== editingPatient?.id).map(p => p.bed) || [];
 
   const openEditModal = (patient: Patient) => {
     resetEdit({

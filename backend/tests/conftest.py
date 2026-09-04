@@ -1,5 +1,5 @@
 import pytest
-from datetime import datetime
+from datetime import date, datetime
 from unittest.mock import patch
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.database import Base, get_db
-from app.models import User, UserRole
+from app.models import User, UserRole, Patient
 from app.security import get_current_user, require_roles
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
@@ -61,6 +61,26 @@ def bypass_backdate_validator():
         yield
 
 
+def _seed_buffer_rows(db):
+    """Seed the two buffer sentinel rows for UTI 1 and UTI 2 (idempotent)."""
+    for uti in ["UTI 1", "UTI 2"]:
+        existing = db.query(Patient).filter(Patient.is_buffer == True, Patient.uti == uti).first()
+        if not existing:
+            buf = Patient(
+                medical_record=f"BUFFER-{uti.replace(' ', '-')}",
+                full_name=f"Leito Remanejamento {uti}",
+                birth_date=date(1970, 1, 1),
+                uti=uti,
+                bed="Remanejamento",
+                health_insurance="SISTEMA",
+                is_admitted=False,
+                is_active=True,
+                is_buffer=True,
+            )
+            db.add(buf)
+    db.commit()
+
+
 @pytest.fixture(autouse=True)
 def setup_test_db():
     Base.metadata.create_all(bind=engine)
@@ -75,6 +95,8 @@ def setup_test_db():
         is_active=True,
     )
     db.add(admin_user)
+    # Seed buffer sentinel rows
+    _seed_buffer_rows(db)
     db.commit()
     db.close()
     yield

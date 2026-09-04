@@ -5,7 +5,7 @@
 import enum
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, column, func
+from sqlalchemy import Boolean, Date, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, column, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -70,6 +70,12 @@ class Patient(Base):
     health_insurance: Mapped[str] = mapped_column(String(100), default="SUS")
     is_admitted: Mapped[bool] = mapped_column(default=True)
     is_active: Mapped[bool] = mapped_column(default=True)
+    
+    # System reallocation buffer fields
+    is_buffer: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    buffer_occupied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    buffer_parked_patient_id: Mapped[int | None] = mapped_column(ForeignKey("patients.id", ondelete="SET NULL"), nullable=True)
+    
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     records: Mapped[list["FluidRecord"]] = relationship(back_populates="patient", cascade="all, delete-orphan")

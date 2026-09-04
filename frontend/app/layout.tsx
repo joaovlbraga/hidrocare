@@ -15,7 +15,12 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="pt-BR">
-      <body className="font-sans antialiased bg-slate-50 text-slate-900">{children}</body>
+      <body className="font-sans antialiased bg-slate-50 text-slate-900 flex flex-col min-h-screen">
+        <main className="flex-1">{children}</main>
+        <footer className="w-full py-4 mt-auto border-t text-center text-xs text-slate-500">
+          &copy; {new Date().getFullYear()} HidroCare. Todos os direitos reservados. Desenvolvido por João Vitor Braga.
+        </footer>
+      </body>
     </html>
   );
 }

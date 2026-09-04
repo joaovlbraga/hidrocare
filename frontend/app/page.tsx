@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Copyright (c) 2026 João Vitor de Pellegrini Lima Braga. All rights reserved.
  * This software is the confidential and proprietary information of João Vitor de Lima Pellegrini Braga.
  * System: HidroCare
@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, TrendingUp, Users, Building2 } from "lucide-react";
+import { AlertTriangle, TrendingUp, Users, Building2, Bed, Clock } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge, StatusDot } from "@/components/ui/badge";
@@ -17,8 +17,9 @@ import { Alert } from "@/components/ui/alert";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { apiFetch } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 
-type Patient = { id: number; full_name: string; uti?: string; bed: string; medical_record: string; is_admitted: boolean };
+type Patient = { id: number; full_name: string; uti?: string; bed: string; medical_record: string; is_admitted: boolean; is_buffer?: boolean };
 type DailyBalance = { patient_id: number; date: string; input_ml: number; output_ml: number; balance_ml: number; status: string; qualitative_records: FluidRecord[] };
 
 type FluidRecord = {
@@ -31,6 +32,13 @@ type FluidRecord = {
 };
 
 type PatientBalance = Patient & { balance: DailyBalance | null; qualitativeRecords?: FluidRecord[] };
+
+type BufferStatus = {
+  uti: string;
+  is_occupied: boolean;
+  buffer_occupied_at: string | null;
+  buffer_parked_patient_id: number | null;
+};
 
 const categoryLabels: Record<string, string> = {
   ORAL_DIET: "Dieta Oral",
@@ -83,10 +91,33 @@ function naturalSortBed(aBed: string, bBed: string): number {
   return aBed.localeCompare(bBed, undefined, { numeric: true, sensitivity: "base" });
 }
 
+const BUFFER_DWELL_WARN_MINUTES = 30;
+
+function formatDwellMinutes(occupiedAt: string | null): string | null {
+  if (!occupiedAt) return null;
+  const now = new Date();
+  const start = new Date(occupiedAt);
+  const diffMs = now.getTime() - start.getTime();
+  const diffMinutes = Math.floor(diffMs / 60000);
+  if (diffMinutes < 60) return `${diffMinutes} min`;
+  const hours = Math.floor(diffMinutes / 60);
+  const minutes = diffMinutes % 60;
+  return `${hours}h ${minutes}min`;
+}
+
+function isDwellWarning(occupiedAt: string | null): boolean {
+  if (!occupiedAt) return false;
+  const now = new Date();
+  const start = new Date(occupiedAt);
+  const diffMinutes = (now.getTime() - start.getTime()) / 60000;
+  return diffMinutes > BUFFER_DWELL_WARN_MINUTES;
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [patients, setPatients] = useState<PatientBalance[] | null>(null);
+  const [bufferStatus, setBufferStatus] = useState<BufferStatus[] | null>(null);
   const [error, setError] = useState("");
   const [activeUtiTab, setActiveUtiTab] = useState<"UTI 1" | "UTI 2">("UTI 1");
 
@@ -109,9 +140,12 @@ export default function DashboardPage() {
     async function load() {
       setError("");
       try {
-        const list: Patient[] = await apiFetch("/patients");
+        const [list, buffers] = await Promise.all([
+          apiFetch("/patients"),
+          apiFetch("/patients/buffer"),
+        ]);
         const withBalances = await Promise.all(
-          list.map(async (patient) => {
+          list.map(async (patient: Patient) => {
             try {
               const balance: DailyBalance = await apiFetch(`/balances/patients/${patient.id}/daily?target_date=${todayIso()}`);
               const qualitativeRecords: FluidRecord[] = balance.qualitative_records || [];
@@ -121,10 +155,14 @@ export default function DashboardPage() {
             }
           })
         );
-        if (!cancelled) setPatients(withBalances);
+        if (!cancelled) {
+          setPatients(withBalances);
+          setBufferStatus(buffers);
+        }
       } catch (err) {
         if (!cancelled) {
           setPatients([]);
+          setBufferStatus([]);
           setError(err instanceof Error ? err.message : "Não foi possível carregar os dados do dashboard.");
         }
       }
@@ -142,7 +180,7 @@ export default function DashboardPage() {
   const filteredPatients = useMemo(() => {
     if (!patients) return [];
     return patients
-      .filter((p) => (p.uti || "UTI 1") === activeUtiTab)
+      .filter((p) => !p.is_buffer && (p.uti || "UTI 1") === activeUtiTab)
       .sort((a, b) => naturalSortBed(a.bed, b.bed));
   }, [patients, activeUtiTab]);
 
@@ -181,7 +219,7 @@ export default function DashboardPage() {
           {/* UTI Tabs Selector */}
           <div className="flex items-center rounded-lg bg-slate-200/70 p-1 text-xs font-semibold">
             {(["UTI 1", "UTI 2"] as const).map((uti) => {
-              const count = (patients ?? []).filter((p) => (p.uti || "UTI 1") === uti).length;
+              const count = (patients ?? []).filter((p) => !p.is_buffer && (p.uti || "UTI 1") === uti).length;
               return (
                 <button
                   key={uti}
@@ -266,6 +304,84 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
+        {/* Buffer (Remanejamento) Status Panel */}
+        <Card className="bg-white">
+          <CardHeader className="pb-2">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base">Leitos de Remanejamento</CardTitle>
+              <span className="text-xs text-slate-500">Limite de alerta: {BUFFER_DWELL_WARN_MINUTES} min</span>
+            </div>
+            
+          </CardHeader>
+          <CardContent>
+            {bufferStatus === null ? (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <Skeleton className="h-20 w-full" />
+                <Skeleton className="h-20 w-full" />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {bufferStatus.map((buf) => {
+                  const dwell = formatDwellMinutes(buf.buffer_occupied_at);
+                  const warn = isDwellWarning(buf.buffer_occupied_at);
+                  const isOccupied = buf.is_occupied;
+                  return (
+                    <div
+                      key={buf.uti}
+                      className={`relative p-4 rounded-lg border-2 transition-colors ${
+                        isOccupied
+                          ? warn
+                            ? "bg-amber-50 border-amber-300"
+                            : "bg-amber-50 border-amber-200"
+                          : "bg-slate-50 border-dashed border-slate-300"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Bed className={`h-4 w-4 ${isOccupied ? "text-amber-600" : "text-slate-400"}`} />
+                            <span className="font-semibold text-slate-900">{buf.uti}</span>
+                          </div>
+                          <p className="text-xs text-slate-500 mt-1">Leito de Remanejamento</p>
+                        </div>
+                        <Badge variant={isOccupied ? (warn ? "critical" : "warning") : "neutral"}>
+                          {isOccupied ? "Em uso" : "Disponível"}
+                        </Badge>
+                      </div>
+
+                      {isOccupied && buf.buffer_occupied_at && (
+                        <div className="mt-3 pt-3 border-t border-slate-200 space-y-2">
+                          <div className="flex items-center gap-2 text-sm">
+                            <Clock className={`h-3.5 w-3.5 ${warn ? "text-red-500" : "text-amber-600"}`} />
+                            <span className={warn ? "text-red-600 font-medium" : "text-slate-700"}>
+                              Tempo no buffer: {dwell}
+                            </span>
+                            {warn && (
+                              <Badge variant="critical" className="text-[10px]">Atenção: &gt;{BUFFER_DWELL_WARN_MINUTES}min</Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            Paciente ID: <span className="font-mono text-slate-700">{buf.buffer_parked_patient_id}</span>
+                          </p>
+                        </div>
+                      )}
+
+{!isOccupied && (
+                         <div className="mt-3 flex items-center gap-2">
+                           <Badge variant="neutral" className="text-xs">Disponível</Badge>
+                           <Button size="sm" variant="outline" onClick={() => {}} className="text-xs">
+                             Ocupar Leito
+                           </Button>
+                         </div>
+                       )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Dominant Reading Chart & Clinical List */}
         <div className="grid gap-6 lg:grid-cols-5">
           <Card className="lg:col-span-3">
@@ -329,6 +445,11 @@ export default function DashboardPage() {
                               <span className="rounded bg-hospital-100/70 px-2 py-0.5 font-mono text-xs font-bold text-hospital-900 border border-hospital-200 shrink-0">
                                 {patient.uti || "UTI 1"} · Leito {patient.bed}
                               </span>
+                              {patient.bed === "Remanejamento" && (
+                                <Badge variant="warning" className="text-[10px]">
+                                  Em buffer
+                                </Badge>
+                              )}
                             </div>
                             <p className="truncate font-semibold text-slate-900 mt-1">{patient.full_name}</p>
                             <p className="text-xs text-slate-500 mt-0.5">

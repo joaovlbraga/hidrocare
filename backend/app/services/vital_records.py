@@ -5,12 +5,12 @@ from sqlalchemy.orm import Session
 
 from app.models import Patient, User, VitalSignRecord
 from app.schemas import VitalSignCreate, VitalSignUpdate
+from app.services.patients import get_real_patient
 from app.services.record_permissions import assert_can_create_at, assert_can_edit
 
 
 def create_or_upsert_vital(db: Session, payload: VitalSignCreate, current_user: User):
-    if not db.get(Patient, payload.patient_id):
-        raise ValueError("Paciente não encontrado")
+    get_real_patient(db, payload.patient_id)
 
 
 
@@ -57,8 +57,7 @@ def update_vital(db: Session, record_id: int, payload: VitalSignUpdate, current_
 
 
 def list_patient_vitals(db: Session, patient_id: int, target_date: date):
-    if not db.get(Patient, patient_id):
-        raise ValueError("Paciente não encontrado")
+    get_real_patient(db, patient_id)
     from app.utils.time_windows import get_clinical_shift_window
     start, end = get_clinical_shift_window(target_date)
     return db.scalars(

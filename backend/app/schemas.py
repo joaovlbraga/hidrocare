@@ -70,6 +70,8 @@ class PatientCreate(BaseModel):
         s = str(v).strip()
         if not s:
             raise ValueError("Leito não pode ser vazio")
+        if s.lower() == "remanejamento":
+            raise ValueError("This bed name is reserved for the system reallocation buffer.")
         return s.zfill(2)
 
 
@@ -95,14 +97,50 @@ class PatientUpdate(BaseModel):
         s = str(v).strip()
         if not s:
             raise ValueError("Leito não pode ser vazio")
+        if s.lower() == "remanejamento":
+            raise ValueError("This bed name is reserved for the system reallocation buffer.")
         return s.zfill(2)
 
 
-class PatientPublic(PatientCreate):
+class PatientPublic(BaseModel):
     id: int
+    medical_record: str
+    full_name: str
+    birth_date: date
+    uti: Literal["UTI 1", "UTI 2"]
+    bed: str
+    health_insurance: str
     is_admitted: bool
     is_active: bool = True
+    is_buffer: bool = False
+    buffer_occupied_at: datetime | None = None
     model_config = ConfigDict(from_attributes=True)
+
+
+class BufferStatusPublic(BaseModel):
+    uti: str
+    is_occupied: bool
+    buffer_occupied_at: datetime | None = None
+    buffer_parked_patient_id: int | None = None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class BufferOccupyRequest(BaseModel):
+    patient_id: int
+
+
+class BufferReleaseRequest(BaseModel):
+    destination_bed: str
+
+    @field_validator("destination_bed", mode="before")
+    @classmethod
+    def validate_bed(cls, v: str) -> str:
+        s = str(v).strip()
+        if not s:
+            raise ValueError("Leito não pode ser vazio")
+        if s.lower() == "remanejamento":
+            raise ValueError("This bed name is reserved for the system reallocation buffer.")
+        return s.zfill(2)
 
 
 class FluidRecordCreate(BaseModel):

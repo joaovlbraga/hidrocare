@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models import FluidDirection, FluidRecord, FluidType, Patient, User, VitalSignRecord
 from app.schemas import FluidRecordCreate, FluidRecordUpdate
+from app.services.patients import get_real_patient
 from app.services.record_permissions import assert_can_create_at, assert_can_edit
 from app.utils.time_windows import get_clinical_shift_window
 
@@ -30,8 +31,7 @@ def parse_volume(raw_vol):
 
 
 def create_fluid_record(db: Session, payload: FluidRecordCreate, current_user: User):
-    if not db.get(Patient, payload.patient_id):
-        raise ValueError("Paciente não encontrado")
+    get_real_patient(db, payload.patient_id)
 
     vol_num, qual_str = parse_volume(payload.volume_ml)
 
@@ -130,8 +130,7 @@ def delete_fluid_record(db: Session, record_id: int, current_user: User):
 
 
 def list_patient_records(db: Session, patient_id: int, target_date: date):
-    if not db.get(Patient, patient_id):
-        raise ValueError("Paciente não encontrado")
+    get_real_patient(db, patient_id)
     start, end = get_clinical_shift_window(target_date)
     fluids = db.scalars(
         select(FluidRecord)
@@ -158,8 +157,7 @@ def list_patient_records(db: Session, patient_id: int, target_date: date):
 
 def get_daily_balance(db: Session, patient_id: int, target_date: date):
     from app.schemas import DailyBalance
-    if not db.get(Patient, patient_id):
-        raise ValueError("Paciente não encontrado")
+    get_real_patient(db, patient_id)
     start, end = get_clinical_shift_window(target_date)
     totals = db.execute(
         select(
