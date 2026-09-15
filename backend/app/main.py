@@ -11,12 +11,17 @@ from app.routers import auth, balances, patients, vitals
 Base.metadata.create_all(bind=engine)  # Trocar por Alembic em ambientes produtivos.
 
 app = FastAPI(title="API Balanço Hídrico", version="0.1.0")
-# Desenvolvimento local: aceita localhost e endereços privados da rede 192.168.x.x.
+# Desenvolvimento local: aceita localhost e endereços privados da rede local.
 # Em produção, substitua por uma lista explícita do domínio HTTPS da instituição.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "https://hidrocare.vercel.app"],
-    allow_origin_regex=r"^http://192\.168\.\d{1,3}\.\d{1,3}:3000$",
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://10.100.10.159:3000",
+        "https://hidrocare.vercel.app",
+    ],
+    allow_origin_regex=r"^http://(192\.168|10\.100\.10)\.\d{1,3}(:\d+)?:3000$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
