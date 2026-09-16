@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Whitelist LAN IPs that are allowed to access the Next.js dev server.
   // Without this, requests from other devices on the network are blocked with 403.
-  allowedDevOrigins: ["10.100.10.159"],
+  allowedDevOrigins: ["10.100.10.6"],
 
   async rewrites() {
     // Proxy /api/v1/* → the FastAPI backend.

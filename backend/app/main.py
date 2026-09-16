@@ -18,7 +18,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-        "http://10.100.10.159:3000",
+        "http://10.100.10.6:3000",
         "https://hidrocare.vercel.app",
     ],
     allow_origin_regex=r"^http://(192\.168|10\.100\.10)\.\d{1,3}(:\d+)?:3000$",
