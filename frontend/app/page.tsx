@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Copyright (c) 2026 João Vitor de Pellegrini Lima Braga. All rights reserved.
  * This software is the confidential and proprietary information of João Vitor de Lima Pellegrini Braga.
  * System: HidroCare
@@ -6,7 +6,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, TrendingUp, Users, Building2, Bed, Clock } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -18,6 +18,23 @@ import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 
 type Patient = { id: number; full_name: string; uti?: string; bed: string; medical_record: string; is_admitted: boolean; is_buffer?: boolean };
 type DailyBalance = { patient_id: number; date: string; input_ml: number; output_ml: number; balance_ml: number; status: string; qualitative_records: FluidRecord[] };
@@ -113,6 +130,217 @@ function isDwellWarning(occupiedAt: string | null): boolean {
   return diffMinutes > BUFFER_DWELL_WARN_MINUTES;
 }
 
+// ---------------------------------------------------------------------------
+// OccupyModal — moves an admitted patient from the selected UTI into the buffer
+// ---------------------------------------------------------------------------
+interface OccupyModalProps {
+  open: boolean;
+  uti: string;
+  /** Admitted, non-buffer patients in the chosen UTI */
+  eligiblePatients: Patient[];
+  onClose: () => void;
+  onSuccess: () => void;
+}
+
+function OccupyModal({ open, uti, eligiblePatients, onClose, onSuccess }: OccupyModalProps) {
+  const [selectedPatientId, setSelectedPatientId] = useState<string>("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  // Reset internal state each time the modal opens
+  useEffect(() => {
+    if (open) {
+      setSelectedPatientId("");
+      setErrorMsg("");
+      setSubmitting(false);
+    }
+  }, [open]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPatientId) return;
+    setSubmitting(true);
+    setErrorMsg("");
+    try {
+      await apiFetch(`/patients/buffer/${encodeURIComponent(uti)}/occupy`, {
+        method: "PATCH",
+        body: JSON.stringify({ patient_id: Number(selectedPatientId) }),
+      });
+      onSuccess();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Não foi possível ocupar o leito de remanejamento.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Ocupar Leito de Remanejamento</DialogTitle>
+          <DialogDescription>
+            Selecione o paciente da <strong>{uti}</strong> que será movido para o leito de remanejamento.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form id="occupy-form" onSubmit={handleSubmit} className="space-y-4 py-2">
+          <div>
+            <Label htmlFor="occupy-patient-select">Paciente</Label>
+            {eligiblePatients.length === 0 ? (
+              <p className="mt-1 text-sm text-slate-500 italic">
+                Nenhum paciente admitido disponível na {uti}.
+              </p>
+            ) : (
+              <Select
+                value={selectedPatientId}
+                onValueChange={setSelectedPatientId}
+              >
+                <SelectTrigger id="occupy-patient-select" aria-label="Selecionar paciente">
+                  <SelectValue placeholder="Selecione um paciente…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {eligiblePatients.map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>
+                      {p.full_name} — Leito {p.bed}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+
+          {errorMsg && (
+            <Alert variant="error" role="alert">
+              {errorMsg}
+            </Alert>
+          )}
+        </form>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={submitting}>
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form="occupy-form"
+            size="sm"
+            loading={submitting}
+            disabled={!selectedPatientId || eligiblePatients.length === 0}
+          >
+            Confirmar Ocupação
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ReleaseModal — releases the buffer and assigns the patient to a new bed
+// ---------------------------------------------------------------------------
+interface ReleaseModalProps {
+  open: boolean;
+  uti: string;
+  onClose: () => void;
+  onSuccess: () => void;
+}
+
+function ReleaseModal({ open, uti, onClose, onSuccess }: ReleaseModalProps) {
+  const [destinationBed, setDestinationBed] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Reset internal state each time the modal opens and focus the input
+  useEffect(() => {
+    if (open) {
+      setDestinationBed("");
+      setErrorMsg("");
+      setSubmitting(false);
+      // Defer focus until after Radix animates the dialog in
+      const t = setTimeout(() => inputRef.current?.focus(), 80);
+      return () => clearTimeout(t);
+    }
+  }, [open]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const bed = destinationBed.trim();
+    if (!bed) return;
+    setSubmitting(true);
+    setErrorMsg("");
+    try {
+      await apiFetch(`/patients/buffer/${encodeURIComponent(uti)}/release`, {
+        method: "PATCH",
+        body: JSON.stringify({ destination_bed: bed }),
+      });
+      onSuccess();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Não foi possível liberar o leito de remanejamento.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Liberar Leito de Remanejamento</DialogTitle>
+          <DialogDescription>
+            Informe o leito de destino para o paciente atualmente em remanejamento na <strong>{uti}</strong>.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form id="release-form" onSubmit={handleSubmit} className="space-y-4 py-2">
+          <div>
+            <Label htmlFor="release-destination-bed">Leito de destino</Label>
+            <Input
+              ref={inputRef}
+              id="release-destination-bed"
+              type="text"
+              placeholder="Ex: 03"
+              value={destinationBed}
+              onChange={(e) => setDestinationBed(e.target.value)}
+              autoComplete="off"
+              aria-invalid={errorMsg ? true : undefined}
+              required
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Digite o número/identificador do leito de destino (ex: 03, 4A).
+            </p>
+          </div>
+
+          {errorMsg && (
+            <Alert variant="error" role="alert">
+              {errorMsg}
+            </Alert>
+          )}
+        </form>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={submitting}>
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form="release-form"
+            size="sm"
+            loading={submitting}
+            disabled={!destinationBed.trim()}
+          >
+            Confirmar Liberação
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// DashboardPage
+// ---------------------------------------------------------------------------
 export default function DashboardPage() {
   const router = useRouter();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
@@ -120,6 +348,11 @@ export default function DashboardPage() {
   const [bufferStatus, setBufferStatus] = useState<BufferStatus[] | null>(null);
   const [error, setError] = useState("");
   const [activeUtiTab, setActiveUtiTab] = useState<"UTI 1" | "UTI 2">("UTI 1");
+
+  // Modal state
+  const [isOccupyModalOpen, setIsOccupyModalOpen] = useState(false);
+  const [isReleaseModalOpen, setIsReleaseModalOpen] = useState(false);
+  const [selectedModalUti, setSelectedModalUti] = useState<string>("");
 
   useEffect(() => {
     const token = sessionStorage.getItem("access_token");
@@ -132,47 +365,46 @@ export default function DashboardPage() {
     setIsAuthenticated(true);
   }, [router]);
 
+  // Wrapped in useCallback so it can be called both on mount and after modal success
+  const loadDashboard = useCallback(async () => {
+    setError("");
+    try {
+      const [list, buffers] = await Promise.all([
+        apiFetch("/patients"),
+        apiFetch("/patients/buffer"),
+      ]);
+      const withBalances = await Promise.all(
+        list.map(async (patient: Patient) => {
+          try {
+            const balance: DailyBalance = await apiFetch(`/balances/patients/${patient.id}/daily?target_date=${todayIso()}`);
+            const qualitativeRecords: FluidRecord[] = balance.qualitative_records || [];
+            return { ...patient, balance, qualitativeRecords };
+          } catch {
+            return { ...patient, balance: null, qualitativeRecords: [] };
+          }
+        })
+      );
+      setPatients(withBalances);
+      setBufferStatus(buffers);
+    } catch (err) {
+      setPatients([]);
+      setBufferStatus([]);
+      setError(err instanceof Error ? err.message : "Não foi possível carregar os dados do dashboard.");
+    }
+  }, []);
+
   useEffect(() => {
     if (!isAuthenticated) return;
+    loadDashboard();
+  }, [isAuthenticated, loadDashboard]);
 
-    let cancelled = false;
-
-    async function load() {
-      setError("");
-      try {
-        const [list, buffers] = await Promise.all([
-          apiFetch("/patients"),
-          apiFetch("/patients/buffer"),
-        ]);
-        const withBalances = await Promise.all(
-          list.map(async (patient: Patient) => {
-            try {
-              const balance: DailyBalance = await apiFetch(`/balances/patients/${patient.id}/daily?target_date=${todayIso()}`);
-              const qualitativeRecords: FluidRecord[] = balance.qualitative_records || [];
-              return { ...patient, balance, qualitativeRecords };
-            } catch {
-              return { ...patient, balance: null, qualitativeRecords: [] };
-            }
-          })
-        );
-        if (!cancelled) {
-          setPatients(withBalances);
-          setBufferStatus(buffers);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setPatients([]);
-          setBufferStatus([]);
-          setError(err instanceof Error ? err.message : "Não foi possível carregar os dados do dashboard.");
-        }
-      }
-    }
-
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated]);
+  // Handles successful modal operations: close modals + refresh data
+  function handleModalSuccess() {
+    setIsOccupyModalOpen(false);
+    setIsReleaseModalOpen(false);
+    setSelectedModalUti("");
+    loadDashboard();
+  }
 
   const loading = patients === null;
 
@@ -183,6 +415,14 @@ export default function DashboardPage() {
       .filter((p) => !p.is_buffer && (p.uti || "UTI 1") === activeUtiTab)
       .sort((a, b) => naturalSortBed(a.bed, b.bed));
   }, [patients, activeUtiTab]);
+
+  // Eligible patients for the Occupy modal: admitted, non-buffer, in the selected UTI
+  const eligiblePatientsForOccupy = useMemo(() => {
+    if (!patients || !selectedModalUti) return [];
+    return patients.filter(
+      (p) => !p.is_buffer && p.is_admitted && (p.uti || "UTI 1") === selectedModalUti
+    );
+  }, [patients, selectedModalUti]);
 
   // Overall metrics and alerts across all monitored patients
   const withBalance = (patients ?? []).filter((p): p is PatientBalance & { balance: DailyBalance } => p.balance !== null);
@@ -363,17 +603,37 @@ export default function DashboardPage() {
                           <p className="text-xs text-slate-500">
                             Paciente ID: <span className="font-mono text-slate-700">{buf.buffer_parked_patient_id}</span>
                           </p>
+                          {/* Liberar button — shown when buffer is occupied */}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mt-1 text-xs"
+                            onClick={() => {
+                              setSelectedModalUti(buf.uti);
+                              setIsReleaseModalOpen(true);
+                            }}
+                          >
+                            Liberar
+                          </Button>
                         </div>
                       )}
 
-{!isOccupied && (
-                         <div className="mt-3 flex items-center gap-2">
-                           <Badge variant="neutral" className="text-xs">Disponível</Badge>
-                           <Button size="sm" variant="outline" onClick={() => {}} className="text-xs">
-                             Ocupar Leito
-                           </Button>
-                         </div>
-                       )}
+                      {!isOccupied && (
+                        <div className="mt-3 flex items-center gap-2">
+                          <Badge variant="neutral" className="text-xs">Disponível</Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-xs"
+                            onClick={() => {
+                              setSelectedModalUti(buf.uti);
+                              setIsOccupyModalOpen(true);
+                            }}
+                          >
+                            Ocupar Leito
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -492,6 +752,21 @@ export default function DashboardPage() {
           </Card>
         </div>
       </div>
+
+      {/* Buffer Modals — rendered outside the card tree to avoid stacking context issues */}
+      <OccupyModal
+        open={isOccupyModalOpen}
+        uti={selectedModalUti}
+        eligiblePatients={eligiblePatientsForOccupy}
+        onClose={() => { setIsOccupyModalOpen(false); setSelectedModalUti(""); }}
+        onSuccess={handleModalSuccess}
+      />
+      <ReleaseModal
+        open={isReleaseModalOpen}
+        uti={selectedModalUti}
+        onClose={() => { setIsReleaseModalOpen(false); setSelectedModalUti(""); }}
+        onSuccess={handleModalSuccess}
+      />
     </AppShell>
   );
 }
