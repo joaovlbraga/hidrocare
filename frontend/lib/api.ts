@@ -27,7 +27,13 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.detail ?? "Não foi possível concluir a operação");
+    const detail = body?.detail;
+    const message = Array.isArray(detail)
+      ? detail.map((item: { msg?: string }) => item?.msg).filter(Boolean).join("; ")
+      : typeof detail === "string"
+        ? detail
+        : null;
+    throw new Error(message || "Não foi possível concluir a operação");
   }
   return response.status === 204 ? null : response.json();
 }

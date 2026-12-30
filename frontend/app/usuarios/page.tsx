@@ -18,6 +18,7 @@ export default function UsersPage() {
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [currentUserRole, setCurrentUserRole] = useState<string | null>(null);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   useEffect(() => {
     apiFetch("/auth/me")
@@ -37,18 +38,19 @@ export default function UsersPage() {
     try {
       await apiFetch("/auth/users", {
         method: "POST",
-        body: JSON.stringify({ 
-          username: data.get("username"), 
-          full_name: data.get("full_name"), 
-          email: data.get("email") || null, 
+        body: JSON.stringify({
+          username: data.get("username"),
+          full_name: data.get("full_name"),
+          email: data.get("email") || null,
           phone: data.get("phone") || null,
-          password, 
-          role 
+          password,
+          role,
         }),
       });
       form.reset();
       setRole("CLINICAL");
       setMessage({ text: "Usuário criado e salvo no banco de dados.", ok: true });
+      setRefreshTrigger((prev) => prev + 1);
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : "Erro ao criar usuário", ok: false });
     } finally {
@@ -57,23 +59,27 @@ export default function UsersPage() {
   }
 
   const asideContent = (
-    <Card className="bg-slate-50 border-slate-200">
-      <CardHeader>
-        <div className="flex items-center gap-2 text-hospital-800">
-          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-          <CardTitle className="text-sm font-semibold">Segurança e RBAC</CardTitle>
+    <Card className="border-slate-200/85 bg-white shadow-card">
+      <CardHeader className="pb-3">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-hospital-50 text-hospital-700 ring-1 ring-inset ring-hospital-200/70">
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <CardTitle className="text-sm font-semibold text-slate-950">Segurança e RBAC</CardTitle>
+            <CardDescription className="text-xs">Perfis e níveis de acesso</CardDescription>
+          </div>
         </div>
-        <CardDescription>Perfis e níveis de acesso</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3 text-xs text-slate-600 leading-relaxed">
+      <CardContent className="space-y-3 text-xs text-slate-600 leading-relaxed pt-2 border-t border-slate-100">
         <p>
-          <strong className="text-slate-800">Equipe assistencial:</strong> Permite visualizar o dashboard e registrar balanço hídrico.
+          <strong className="text-slate-900">Equipe assistencial:</strong> Permite visualizar o dashboard e registrar balanço hídrico.
         </p>
         <p>
-          <strong className="text-slate-800">Administrador:</strong> Acesso completo, incluindo cadastro de pacientes e gestão de usuários.
+          <strong className="text-slate-900">Administrador:</strong> Acesso completo, incluindo cadastro de pacientes e gestão de usuários.
         </p>
         <p>
-          <strong className="text-slate-800">Desenvolvedor:</strong> Acesso técnico voltado para operações de engenharia e ferramentas de desenvolvimento.
+          <strong className="text-slate-900">Desenvolvedor:</strong> Acesso técnico voltado para operações de engenharia e ferramentas de desenvolvimento.
         </p>
       </CardContent>
     </Card>
@@ -87,53 +93,65 @@ export default function UsersPage() {
         aside={asideContent}
       >
         <form onSubmit={submit} className="space-y-6">
-          <div className="space-y-4 pb-4 border-b border-slate-100">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">1. Identificação do Profissional</h2>
-            <div>
-              <Label htmlFor="full_name">Nome completo</Label>
-              <Input id="full_name" required name="full_name" className="mt-1.5" placeholder="Nome completo do profissional" />
-            </div>
+          <div className="space-y-4 pb-5 border-b border-slate-100">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+              1. Identificação do Profissional
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <Label htmlFor="full_name">Nome completo</Label>
+                <Input id="full_name" required name="full_name" placeholder="Nome completo do profissional" />
+              </div>
 
-            <div>
-              <Label htmlFor="username">Usuário</Label>
-              <Input id="username" required name="username" className="mt-1.5" placeholder="usuario.sobrenome" />
-            </div>
+              <div>
+                <Label htmlFor="username">Usuário</Label>
+                <Input id="username" required name="username" className="font-mono" placeholder="usuario.sobrenome" />
+              </div>
 
-            <div>
-              <Label htmlFor="email">E-mail profissional (opcional)</Label>
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                className="mt-1.5"
-                placeholder="profissional@hospital.com"
-              />
-            </div>
-            
-            <div>
-              <Label htmlFor="phone">Telefone / WhatsApp (opcional)</Label>
-              <Input
-                id="phone"
-                name="phone"
-                type="text"
-                className="mt-1.5"
-                placeholder="Ex: (12) 99999-9999"
-              />
+              <div>
+                <Label htmlFor="phone">Telefone / WhatsApp (opcional)</Label>
+                <Input
+                  id="phone"
+                  name="phone"
+                  type="text"
+                  className="tabular-nums"
+                  placeholder="Ex: (12) 99999-9999"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <Label htmlFor="email">E-mail profissional (opcional)</Label>
+                <Input
+                  id="email"
+                  name="email"
+                  type="email"
+                  placeholder="profissional@hospital.com"
+                />
+              </div>
             </div>
           </div>
 
           <div className="space-y-4">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">2. Credenciais e Perfil de Acesso</h2>
-            <div className="grid gap-5 sm:grid-cols-2">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+              2. Credenciais e Perfil de Acesso
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <Label htmlFor="password">Senha inicial</Label>
-                <Input id="password" required name="password" type="password" minLength={8} className="mt-1.5" placeholder="Mínimo 8 caracteres" />
+                <Input
+                  id="password"
+                  required
+                  name="password"
+                  type="password"
+                  minLength={8}
+                  placeholder="Mínimo 8 caracteres"
+                />
               </div>
               <div>
                 <Label htmlFor="role">Perfil de Acesso</Label>
                 <input type="hidden" name="role" value={role} />
                 <Select value={role} onValueChange={setRole} disabled={currentUserRole === "ADMIN"}>
-                  <SelectTrigger id="role" className="mt-1.5">
+                  <SelectTrigger id="role">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -160,7 +178,7 @@ export default function UsersPage() {
           </Button>
         </form>
       </FormPanel>
-      <UserList />
+      <UserList refreshTrigger={refreshTrigger} />
     </AppShell>
   );
 }

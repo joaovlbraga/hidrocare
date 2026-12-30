@@ -6,16 +6,41 @@
 
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, TrendingUp, Users, Building2, Bed, Clock } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  AlertOctagon,
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
+  Bed,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Droplets,
+  Minus,
+  TrendingUp,
+  Users,
+} from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge, StatusDot } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert } from "@/components/ui/alert";
 import { AppShell } from "@/components/app-shell";
-import { PageHeader } from "@/components/page-header";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,8 +61,25 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 
-type Patient = { id: number; full_name: string; uti?: string; bed: string; medical_record: string; is_admitted: boolean; is_buffer?: boolean };
-type DailyBalance = { patient_id: number; date: string; input_ml: number; output_ml: number; balance_ml: number; status: string; qualitative_records: FluidRecord[] };
+type Patient = {
+  id: number;
+  full_name: string;
+  uti?: string;
+  bed: string;
+  medical_record: string;
+  is_admitted: boolean;
+  is_buffer?: boolean;
+};
+
+type DailyBalance = {
+  patient_id: number;
+  date: string;
+  input_ml: number;
+  output_ml: number;
+  balance_ml: number;
+  status: string;
+  qualitative_records: FluidRecord[];
+};
 
 type FluidRecord = {
   id: number;
@@ -72,7 +114,7 @@ const categoryLabels: Record<string, string> = {
   DRAIN: "Dreno",
   BLEEDING: "Sangramento",
   OTHER_OUTPUT: "Outro (Perda)",
-  SNE_SNG: "SNE/SNG"
+  SNE_SNG: "SNE/SNG",
 };
 
 function formatCategory(category: string) {
@@ -95,13 +137,28 @@ const severityLabel: Record<"stable" | "warning" | "critical", string> = {
   critical: "Crítico",
 };
 
-function formatMl(value: number) {
+function SeverityIcon({ variant }: { variant: "stable" | "warning" | "critical" }) {
+  if (variant === "critical") return <AlertOctagon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+  if (variant === "warning") return <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+  return <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+}
+
+function formatMlNumber(value: number) {
   const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toLocaleString("pt-BR")} ml`;
+  return `${sign}${value.toLocaleString("pt-BR")}`;
+}
+
+function formatMl(value: number) {
+  return `${formatMlNumber(value)} mL`;
 }
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function getCurrentShiftLabel() {
+  const hour = new Date().getHours();
+  return hour >= 7 && hour < 19 ? "Plantão Diurno" : "Plantão Noturno";
 }
 
 function naturalSortBed(aBed: string, bBed: string): number {
@@ -131,6 +188,65 @@ function isDwellWarning(occupiedAt: string | null): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Custom Clinical Chart Tooltip
+// ---------------------------------------------------------------------------
+interface ChartTooltipPayloadItem {
+  dataKey?: string;
+  value?: number;
+  payload?: { label: string; bed: string; patientName: string; entradas: number; saidas: number; saldo: number };
+}
+
+function ClinicalChartTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: ChartTooltipPayloadItem[];
+}) {
+  if (!active || !payload || payload.length === 0 || !payload[0].payload) return null;
+  const row = payload[0].payload;
+  const saldoTone =
+    row.saldo > 0 ? "text-hospital-700" : row.saldo < 0 ? "text-amber-700" : "text-slate-700";
+
+  return (
+    <div className="min-w-[200px] rounded-xl border border-slate-200/90 bg-white/98 p-3 shadow-card-hover backdrop-blur-sm text-xs">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-2 mb-2">
+        <span className="font-mono font-semibold text-hospital-900">LEITO {row.bed}</span>
+        <span className="truncate max-w-[130px] text-[11px] font-medium text-slate-500">
+          {row.patientName}
+        </span>
+      </div>
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-4">
+          <span className="flex items-center gap-1.5 text-slate-600">
+            <span className="h-2 w-2 rounded-full bg-[#0F4C81]" aria-hidden="true" />
+            Entradas
+          </span>
+          <span className="font-mono font-semibold text-slate-900 tabular-nums">
+            {row.entradas.toLocaleString("pt-BR")} mL
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className="flex items-center gap-1.5 text-slate-600">
+            <span className="h-2 w-2 rounded-full bg-[#D97706]" aria-hidden="true" />
+            Saídas
+          </span>
+          <span className="font-mono font-semibold text-slate-900 tabular-nums">
+            {row.saidas.toLocaleString("pt-BR")} mL
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-4 border-t border-slate-100 pt-1.5 mt-1.5">
+          <span className="font-medium text-slate-700">Saldo (24h)</span>
+          <span className={`font-mono font-bold tabular-nums ${saldoTone}`}>
+            {formatMl(row.saldo)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // OccupyModal — moves an admitted patient from the selected UTI into the buffer
 // ---------------------------------------------------------------------------
 interface OccupyModalProps {
@@ -147,7 +263,6 @@ function OccupyModal({ open, uti, eligiblePatients, onClose, onSuccess }: Occupy
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
-  // Reset internal state each time the modal opens
   useEffect(() => {
     if (open) {
       setSelectedPatientId("");
@@ -176,7 +291,7 @@ function OccupyModal({ open, uti, eligiblePatients, onClose, onSuccess }: Occupy
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent>
+      <DialogContent className="rounded-xl border-slate-200/90">
         <DialogHeader>
           <DialogTitle>Ocupar Leito de Remanejamento</DialogTitle>
           <DialogDescription>
@@ -252,13 +367,11 @@ function ReleaseModal({ open, uti, onClose, onSuccess }: ReleaseModalProps) {
   const [errorMsg, setErrorMsg] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Reset internal state each time the modal opens and focus the input
   useEffect(() => {
     if (open) {
       setDestinationBed("");
       setErrorMsg("");
       setSubmitting(false);
-      // Defer focus until after Radix animates the dialog in
       const t = setTimeout(() => inputRef.current?.focus(), 80);
       return () => clearTimeout(t);
     }
@@ -285,7 +398,7 @@ function ReleaseModal({ open, uti, onClose, onSuccess }: ReleaseModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent>
+      <DialogContent className="rounded-xl border-slate-200/90">
         <DialogHeader>
           <DialogTitle>Liberar Leito de Remanejamento</DialogTitle>
           <DialogDescription>
@@ -307,7 +420,7 @@ function ReleaseModal({ open, uti, onClose, onSuccess }: ReleaseModalProps) {
               aria-invalid={errorMsg ? true : undefined}
               required
             />
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1.5 text-xs text-slate-500">
               Digite o número/identificador do leito de destino (ex: 03, 4A).
             </p>
           </div>
@@ -339,7 +452,7 @@ function ReleaseModal({ open, uti, onClose, onSuccess }: ReleaseModalProps) {
 }
 
 // ---------------------------------------------------------------------------
-// DashboardPage
+// DashboardPage — ICU Panoramic Command View
 // ---------------------------------------------------------------------------
 export default function DashboardPage() {
   const router = useRouter();
@@ -356,16 +469,13 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const token = sessionStorage.getItem("access_token");
-
     if (!token) {
       router.replace("/login");
       return;
     }
-
     setIsAuthenticated(true);
   }, [router]);
 
-  // Wrapped in useCallback so it can be called both on mount and after modal success
   const loadDashboard = useCallback(async () => {
     setError("");
     try {
@@ -376,7 +486,9 @@ export default function DashboardPage() {
       const withBalances = await Promise.all(
         list.map(async (patient: Patient) => {
           try {
-            const balance: DailyBalance = await apiFetch(`/balances/patients/${patient.id}/daily?target_date=${todayIso()}`);
+            const balance: DailyBalance = await apiFetch(
+              `/balances/patients/${patient.id}/daily?target_date=${todayIso()}`
+            );
             const qualitativeRecords: FluidRecord[] = balance.qualitative_records || [];
             return { ...patient, balance, qualitativeRecords };
           } catch {
@@ -398,7 +510,6 @@ export default function DashboardPage() {
     loadDashboard();
   }, [isAuthenticated, loadDashboard]);
 
-  // Handles successful modal operations: close modals + refresh data
   function handleModalSuccess() {
     setIsOccupyModalOpen(false);
     setIsReleaseModalOpen(false);
@@ -408,7 +519,6 @@ export default function DashboardPage() {
 
   const loading = patients === null;
 
-  // Filter patients by active UTI tab and sort naturally by Bed
   const filteredPatients = useMemo(() => {
     if (!patients) return [];
     return patients
@@ -416,7 +526,6 @@ export default function DashboardPage() {
       .sort((a, b) => naturalSortBed(a.bed, b.bed));
   }, [patients, activeUtiTab]);
 
-  // Eligible patients for the Occupy modal: admitted, non-buffer, in the selected UTI
   const eligiblePatientsForOccupy = useMemo(() => {
     if (!patients || !selectedModalUti) return [];
     return patients.filter(
@@ -424,8 +533,9 @@ export default function DashboardPage() {
     );
   }, [patients, selectedModalUti]);
 
-  // Overall metrics and alerts across all monitored patients
-  const withBalance = (patients ?? []).filter((p): p is PatientBalance & { balance: DailyBalance } => p.balance !== null);
+  const withBalance = (patients ?? []).filter(
+    (p): p is PatientBalance & { balance: DailyBalance } => p.balance !== null
+  );
   const alertsCount = withBalance.filter((p) => severityOf(p.balance.balance_ml) !== "stable").length;
   const averageBalance = withBalance.length
     ? Math.round(withBalance.reduce((sum, p) => sum + p.balance.balance_ml, 0) / withBalance.length)
@@ -435,241 +545,422 @@ export default function DashboardPage() {
     .filter((p): p is PatientBalance & { balance: DailyBalance } => p.balance !== null)
     .map((p) => ({
       label: `L.${p.bed}`,
+      bed: p.bed,
+      patientName: p.full_name,
       entradas: p.balance.input_ml,
       saidas: p.balance.output_ml,
+      saldo: p.balance.balance_ml,
     }));
 
-  if (isAuthenticated === null) {
+  const allChartZero =
+    chartData.length > 0 && chartData.every((row) => row.entradas === 0 && row.saidas === 0);
+
+  if (isAuthenticated === null || !isAuthenticated) {
     return null;
   }
 
-  if (!isAuthenticated) {
-    return null;
-  }
+  const formattedDate = new Date().toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <PageHeader
-            title="Visão geral do plantão UTI"
-            description={`Acompanhamento assistencial por Unidade UTI · ${new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" })}`}
-          />
+        {/* Header & Tactile Unit Switcher */}
+        <header className="flex flex-col gap-4 border-b border-slate-200/85 pb-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-slate-200/90 px-2.5 py-1 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <Calendar className="h-3.5 w-3.5 text-hospital-700" aria-hidden="true" />
+                <span className="tabular-nums">{formattedDate}</span>
+                <span className="text-slate-300" aria-hidden="true">•</span>
+                <span className="text-slate-600">{getCurrentShiftLabel()}</span>
+              </span>
+            </div>
+            <div>
+              <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-950">
+                Visão geral do plantão UTI
+              </h1>
+              <p className="mt-1 text-sm text-slate-600">
+                Monitoramento panorâmico de leitos e balanço hídrico acumulado em 24 horas
+              </p>
+            </div>
+          </div>
 
-          {/* UTI Tabs Selector */}
-          <div className="flex items-center rounded-lg bg-slate-200/70 p-1 text-xs font-semibold">
+          {/* Tactile Segmented Control */}
+          <div
+            role="tablist"
+            aria-label="Selecionar unidade UTI"
+            className="inline-flex items-center self-start sm:self-auto rounded-xl bg-slate-200/75 p-1 border border-slate-200/90 text-xs"
+          >
             {(["UTI 1", "UTI 2"] as const).map((uti) => {
-              const count = (patients ?? []).filter((p) => !p.is_buffer && (p.uti || "UTI 1") === uti).length;
+              const count = (patients ?? []).filter(
+                (p) => !p.is_buffer && (p.uti || "UTI 1") === uti
+              ).length;
+              const isActive = activeUtiTab === uti;
               return (
                 <button
                   key={uti}
                   type="button"
+                  role="tab"
+                  aria-selected={isActive}
                   onClick={() => setActiveUtiTab(uti)}
-                  className={`flex items-center gap-2 rounded-md px-3.5 py-1.5 transition-all ${
-                    activeUtiTab === uti
-                      ? "bg-white text-hospital-800 shadow-xs font-bold"
-                      : "text-slate-600 hover:text-slate-900"
+                  className={`flex items-center gap-2 rounded-lg px-3.5 py-2 transition-all duration-150 ${
+                    isActive
+                      ? "bg-white text-hospital-900 shadow-sm ring-1 ring-slate-200/80 font-semibold"
+                      : "text-slate-600 hover:text-slate-900 font-medium"
                   }`}
                 >
-                  <Building2 className="h-3.5 w-3.5" />
+                  <Building2
+                    className={`h-3.5 w-3.5 ${isActive ? "text-hospital-700" : "text-slate-400"}`}
+                    aria-hidden="true"
+                  />
                   <span>{uti}</span>
-                  <span className="rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] font-bold text-slate-600">
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                      isActive
+                        ? "bg-hospital-50 text-hospital-800 ring-1 ring-inset ring-hospital-200/80"
+                        : "bg-slate-200/80 text-slate-600"
+                    }`}
+                  >
                     {count}
                   </span>
                 </button>
               );
             })}
           </div>
-        </div>
+        </header>
 
         {error && <Alert variant="error">{error}</Alert>}
 
-        {/* Quiet Data Strip */}
-        <Card className="bg-white">
-          <CardContent className="p-6">
-            {loading ? (
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0">
-                <div className="flex items-center gap-4 py-2 md:py-0 md:px-6 md:first:pl-0">
-                  <div className="grid h-10 w-10 place-items-center rounded-lg bg-hospital-50 text-hospital-700">
+        {/* KPI Command Strip */}
+        {loading ? (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <Skeleton className="h-[116px] w-full rounded-xl" />
+            <Skeleton className="h-[116px] w-full rounded-xl" />
+            <Skeleton className="h-[116px] w-full rounded-xl" />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {/* KPI 1: Leitos Ativos */}
+            <Card className="relative overflow-hidden border-slate-200/85 bg-white shadow-card">
+              <div className="absolute inset-x-0 top-0 h-[3px] bg-hospital-700" aria-hidden="true" />
+              <CardContent className="p-5 pt-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+                      Leitos Ativos · {activeUtiTab}
+                    </p>
+                    <div className="flex items-baseline gap-1.5">
+                      <p className="font-mono text-3xl font-bold tracking-tight text-slate-950 tabular-nums">
+                        {filteredPatients.length}
+                      </p>
+                      <span className="text-xs font-medium text-slate-500">
+                        {filteredPatients.length === 1 ? "leito" : "leitos"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 pt-0.5">
+                      {filteredPatients.length === 0
+                        ? "Nenhum internado nesta unidade"
+                        : "Pacientes em monitoramento contínuo"}
+                    </p>
+                  </div>
+                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-hospital-50 text-hospital-700 ring-1 ring-inset ring-hospital-200/70">
                     <Users className="h-5 w-5" aria-hidden="true" />
                   </div>
-                  <div>
-                    <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Leitos Ativos em {activeUtiTab}</p>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-2xl font-bold text-slate-900">{filteredPatients.length}</span>
-                      <span className="text-xs text-slate-500">
-                        {filteredPatients.length === 0 ? "Nenhum internado nesta UTI" : "Pacientes monitorados"}
-                      </span>
-                    </div>
-                  </div>
                 </div>
+              </CardContent>
+            </Card>
 
-                <div className="flex items-center gap-4 py-2 md:py-0 md:px-6">
-                  <div className="grid h-10 w-10 place-items-center rounded-lg bg-hospital-50 text-hospital-700">
+            {/* KPI 2: Saldo Médio Global */}
+            <Card className="relative overflow-hidden border-slate-200/85 bg-white shadow-card">
+              <div className="absolute inset-x-0 top-0 h-[3px] bg-sky-600" aria-hidden="true" />
+              <CardContent className="p-5 pt-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+                      Saldo Médio Global
+                    </p>
+                    <div className="flex items-baseline gap-1.5">
+                      <p className="font-mono text-3xl font-bold tracking-tight text-slate-950 tabular-nums">
+                        {withBalance.length ? formatMlNumber(averageBalance) : "—"}
+                      </p>
+                      {withBalance.length > 0 && (
+                        <span className="text-xs font-medium text-slate-500">mL</span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 pt-0.5">
+                      {withBalance.length
+                        ? `Média de ${withBalance.length} ${withBalance.length === 1 ? "paciente" : "pacientes"} hoje`
+                        : "Sem lançamentos registrados hoje"}
+                    </p>
+                  </div>
+                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-200/70">
                     <TrendingUp className="h-5 w-5" aria-hidden="true" />
                   </div>
-                  <div>
-                    <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Saldo Médio Global</p>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-2xl font-bold text-slate-900">
-                        {withBalance.length ? formatMl(averageBalance) : "—"}
-                      </span>
-                      <span className="text-xs text-slate-500">Com registros hoje</span>
-                    </div>
-                  </div>
                 </div>
+              </CardContent>
+            </Card>
 
-                <div className="flex items-center gap-4 py-2 md:py-0 md:px-6">
-                  <div className="grid h-10 w-10 place-items-center rounded-lg bg-red-50 text-red-700">
-                    <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Alertas Clínicos</p>
-                    <div className="flex items-baseline gap-2">
-                      <span className={`text-2xl font-bold ${alertsCount > 0 ? "text-status-critical-fg" : "text-slate-900"}`}>
+            {/* KPI 3: Alertas Clínicos */}
+            <Card
+              className={`relative overflow-hidden shadow-card ${
+                alertsCount > 0
+                  ? "bg-rose-50/35 border-rose-200/90"
+                  : "bg-white border-slate-200/85"
+              }`}
+            >
+              <div
+                className={`absolute inset-x-0 top-0 h-[3px] ${
+                  alertsCount > 0 ? "bg-rose-600" : "bg-emerald-600"
+                }`}
+                aria-hidden="true"
+              />
+              <CardContent className="p-5 pt-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+                      Alertas Clínicos
+                    </p>
+                    <div className="flex items-baseline gap-1.5">
+                      <p
+                        className={`font-mono text-3xl font-bold tracking-tight tabular-nums ${
+                          alertsCount > 0 ? "text-status-critical-fg" : "text-slate-950"
+                        }`}
+                      >
                         {alertsCount}
+                      </p>
+                      <span
+                        className={`text-xs font-medium ${
+                          alertsCount > 0 ? "text-status-critical-fg/80" : "text-slate-500"
+                        }`}
+                      >
+                        {alertsCount === 1 ? "alerta" : "alertas"}
                       </span>
-                      <span className="text-xs text-slate-500">Requerem atenção assistencial</span>
                     </div>
+                    <p
+                      className={`text-xs pt-0.5 ${
+                        alertsCount > 0 ? "text-status-critical-fg font-medium" : "text-slate-500"
+                      }`}
+                    >
+                      {alertsCount > 0
+                        ? "Requerem atenção assistencial"
+                        : "Todos os pacientes em faixa estável"}
+                    </p>
+                  </div>
+                  <div
+                    className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ring-1 ring-inset ${
+                      alertsCount > 0
+                        ? "bg-status-critical-bg text-status-critical-fg ring-status-critical-border"
+                        : "bg-status-stable-bg text-status-stable-fg ring-status-stable-border"
+                    }`}
+                  >
+                    {alertsCount > 0 ? (
+                      <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                    )}
                   </div>
                 </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+              </CardContent>
+            </Card>
+          </div>
+        )}
 
-        {/* Buffer (Remanejamento) Status Panel */}
-        <Card className="bg-white">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base">Leitos de Remanejamento</CardTitle>
-              <span className="text-xs text-slate-500">Limite de alerta: {BUFFER_DWELL_WARN_MINUTES} min</span>
+        {/* Leitos de Remanejamento — Slim Operational Utility Strip */}
+        <Card className="border-slate-200/85 bg-white shadow-card">
+          <div className="px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <h2 className="text-xs font-semibold uppercase tracking-[0.07em] text-slate-600">
+                Leitos de Remanejamento
+              </h2>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-inset ring-slate-200/90 tabular-nums">
+                <Clock className="h-3 w-3 text-slate-500" aria-hidden="true" />
+                Limite de alerta: {BUFFER_DWELL_WARN_MINUTES} min
+              </span>
             </div>
-            
-          </CardHeader>
-          <CardContent>
+
             {bufferStatus === null ? (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <Skeleton className="h-20 w-full" />
-                <Skeleton className="h-20 w-full" />
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                <Skeleton className="h-11 w-full rounded-lg" />
+                <Skeleton className="h-11 w-full rounded-lg" />
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                 {bufferStatus.map((buf) => {
                   const dwell = formatDwellMinutes(buf.buffer_occupied_at);
                   const warn = isDwellWarning(buf.buffer_occupied_at);
                   const isOccupied = buf.is_occupied;
+                  const parkedPatient = buf.buffer_parked_patient_id
+                    ? (patients ?? []).find((p) => p.id === buf.buffer_parked_patient_id)
+                    : null;
+
+                  if (!isOccupied) {
+                    return (
+                      <div
+                        key={buf.uti}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300/90 bg-canvas/55 px-3 py-2 transition-colors hover:bg-canvas"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white border border-slate-200/90 text-slate-500">
+                            <Bed className="h-3.5 w-3.5" aria-hidden="true" />
+                          </span>
+                          <span className="text-xs font-semibold text-slate-900 whitespace-nowrap">
+                            {buf.uti}
+                          </span>
+                          <Badge variant="neutral" className="text-[11px] py-0.5 px-2 whitespace-nowrap">
+                            <CheckCircle2 className="h-3 w-3 text-slate-500" aria-hidden="true" />
+                            Disponível
+                          </Badge>
+                        </div>
+
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2.5 shrink-0 bg-white text-xs font-semibold hover:bg-hospital-50 hover:text-hospital-800 hover:border-hospital-300"
+                          onClick={() => {
+                            setSelectedModalUti(buf.uti);
+                            setIsOccupyModalOpen(true);
+                          }}
+                        >
+                          Ocupar Leito
+                        </Button>
+                      </div>
+                    );
+                  }
+
                   return (
                     <div
                       key={buf.uti}
-                      className={`relative p-4 rounded-lg border-2 transition-colors ${
-                        isOccupied
-                          ? warn
-                            ? "bg-amber-50 border-amber-300"
-                            : "bg-amber-50 border-amber-200"
-                          : "bg-slate-50 border-dashed border-slate-300"
+                      className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 transition-colors ${
+                        warn
+                          ? "bg-status-critical-bg/75 border-status-critical-border"
+                          : "bg-status-warning-bg/80 border-status-warning-border"
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <Bed className={`h-4 w-4 ${isOccupied ? "text-amber-600" : "text-slate-400"}`} />
-                            <span className="font-semibold text-slate-900">{buf.uti}</span>
-                          </div>
-                          <p className="text-xs text-slate-500 mt-1">Leito de Remanejamento</p>
-                        </div>
-                        <Badge variant={isOccupied ? (warn ? "critical" : "warning") : "neutral"}>
-                          {isOccupied ? "Em uso" : "Disponível"}
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span
+                          className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ring-1 ring-inset ${
+                            warn
+                              ? "bg-rose-100 text-status-critical-fg ring-rose-200"
+                              : "bg-amber-100 text-status-warning-fg ring-amber-200"
+                          }`}
+                        >
+                          <Bed className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
+                        <span className="text-xs font-semibold text-slate-950 whitespace-nowrap">
+                          {buf.uti}
+                        </span>
+                        <Badge variant={warn ? "critical" : "warning"} className="text-[11px] py-0.5 px-2 whitespace-nowrap shrink-0">
+                          {warn ? (
+                            <AlertOctagon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          )}
+                          {warn ? `>${BUFFER_DWELL_WARN_MINUTES}m` : "Em uso"}
                         </Badge>
+                        <span className="text-xs font-medium text-slate-800 truncate">
+                          {parkedPatient ? parkedPatient.full_name : `ID ${buf.buffer_parked_patient_id}`}
+                        </span>
+                        {dwell && (
+                          <span
+                            className={`hidden sm:inline-flex items-center gap-1 font-mono text-[11px] tabular-nums whitespace-nowrap shrink-0 ${
+                              warn ? "text-status-critical-fg font-semibold" : "text-status-warning-fg font-medium"
+                            }`}
+                          >
+                            <Clock className="h-3 w-3" aria-hidden="true" />
+                            {dwell}
+                          </span>
+                        )}
                       </div>
 
-                      {isOccupied && buf.buffer_occupied_at && (
-                        <div className="mt-3 pt-3 border-t border-slate-200 space-y-2">
-                          <div className="flex items-center gap-2 text-sm">
-                            <Clock className={`h-3.5 w-3.5 ${warn ? "text-red-500" : "text-amber-600"}`} />
-                            <span className={warn ? "text-red-600 font-medium" : "text-slate-700"}>
-                              Tempo no buffer: {dwell}
-                            </span>
-                            {warn && (
-                              <Badge variant="critical" className="text-[10px]">Atenção: &gt;{BUFFER_DWELL_WARN_MINUTES}min</Badge>
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-500">
-                            Paciente ID: <span className="font-mono text-slate-700">{buf.buffer_parked_patient_id}</span>
-                          </p>
-                          {/* Liberar button — shown when buffer is occupied */}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="mt-1 text-xs"
-                            onClick={() => {
-                              setSelectedModalUti(buf.uti);
-                              setIsReleaseModalOpen(true);
-                            }}
-                          >
-                            Liberar
-                          </Button>
-                        </div>
-                      )}
-
-                      {!isOccupied && (
-                        <div className="mt-3 flex items-center gap-2">
-                          <Badge variant="neutral" className="text-xs">Disponível</Badge>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="text-xs"
-                            onClick={() => {
-                              setSelectedModalUti(buf.uti);
-                              setIsOccupyModalOpen(true);
-                            }}
-                          >
-                            Ocupar Leito
-                          </Button>
-                        </div>
-                      )}
+                      <Button
+                        size="sm"
+                        variant={warn ? "destructive" : "outline"}
+                        className={`h-7 px-2.5 shrink-0 text-xs font-semibold ${
+                          !warn ? "bg-white border-amber-300 text-amber-950 hover:bg-amber-100/80" : ""
+                        }`}
+                        onClick={() => {
+                          setSelectedModalUti(buf.uti);
+                          setIsReleaseModalOpen(true);
+                        }}
+                      >
+                        Liberar
+                      </Button>
                     </div>
                   );
                 })}
               </div>
             )}
-          </CardContent>
+          </div>
         </Card>
 
-        {/* Dominant Reading Chart & Clinical List */}
-        <div className="grid gap-6 lg:grid-cols-5">
-          <Card className="lg:col-span-3">
-            <CardHeader>
-              <CardTitle>Entradas vs. Saídas por Leito ({activeUtiTab})</CardTitle>
-              <CardDescription>Volume acumulado em 24h ordenado por leito na unidade {activeUtiTab}</CardDescription>
+        {/* Full-Width Stacked Analytics & Clinical Table */}
+        <div className="space-y-6">
+          {/* Card A: Full-Width Clinical Comparison Chart */}
+          <Card className="border-slate-200/85 bg-white shadow-card">
+            <CardHeader className="pb-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <CardTitle className="text-[15px] font-semibold text-slate-950">
+                    Entradas vs. Saídas por Leito ({activeUtiTab})
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
+                    Volume acumulado em 24h ordenado sequencialmente por leito
+                  </CardDescription>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-canvas px-2 py-1 font-mono text-[11px] font-medium text-slate-600 ring-1 ring-inset ring-slate-200/80">
+                  <Droplets className="h-3 w-3 text-hospital-700" aria-hidden="true" />
+                  mL / 24h
+                </span>
+              </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="pt-2 pb-4">
               {loading ? (
-                <Skeleton className="h-72 w-full" />
+                <Skeleton className="h-[250px] w-full rounded-xl" />
               ) : chartData.length === 0 ? (
-                <div className="grid h-72 place-items-center rounded-lg border border-dashed border-slate-200 text-sm text-slate-500">
+                <div className="grid h-[250px] place-items-center rounded-xl border border-dashed border-slate-200 bg-canvas/60 text-sm text-slate-500">
                   Nenhum registro hídrico lançado para {activeUtiTab} hoje.
                 </div>
               ) : (
-                <div className="h-72" role="img" aria-label={`Gráfico de barras comparando entradas e saídas por leito na ${activeUtiTab}`}>
+                <div
+                  className="h-[250px]"
+                  role="img"
+                  aria-label={`Gráfico de barras comparando entradas e saídas por leito na ${activeUtiTab}`}
+                >
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData}>
+                    <BarChart data={chartData} barGap={5} margin={{ top: 10, right: 12, left: 0, bottom: 2 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                      <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: "#64748b", fontSize: 12 }} />
-                      <YAxis unit=" ml" tickLine={false} axisLine={false} tick={{ fill: "#64748b", fontSize: 12 }} width={64} />
-                      <Tooltip
-                        contentStyle={{ borderRadius: 8, border: "1px solid #e2e8f0", fontSize: 13 }}
-                        labelStyle={{ fontWeight: 600, color: "#0b3254" }}
+                      <ReferenceLine y={0} stroke="#cbd5e1" strokeWidth={1} />
+                      <XAxis
+                        dataKey="label"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fill: "#475569", fontSize: 12, fontWeight: 500 }}
                       />
-                      <Legend wrapperStyle={{ fontSize: 12 }} formatter={(value) => (value === "entradas" ? "Entradas" : "Saídas")} />
-                      <Bar dataKey="entradas" fill="#1677c8" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="saidas" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                      <YAxis
+                        unit=" mL"
+                        domain={allChartZero ? [0, 1000] : [0, "auto"]}
+                        ticks={allChartZero ? [0, 250, 500, 750, 1000] : undefined}
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fill: "#64748b", fontSize: 11 }}
+                        width={76}
+                      />
+                      <Tooltip
+                        cursor={{ fill: "rgba(15, 76, 129, 0.05)" }}
+                        content={<ClinicalChartTooltip />}
+                      />
+                      <Legend
+                        iconType="circle"
+                        iconSize={8}
+                        wrapperStyle={{ fontSize: 12, paddingTop: 10, color: "#475569" }}
+                        formatter={(value) => (value === "entradas" ? "Entradas (mL)" : "Saídas (mL)")}
+                      />
+                      <Bar dataKey="entradas" fill="#0F4C81" radius={[5, 5, 0, 0]} maxBarSize={36} />
+                      <Bar dataKey="saidas" fill="#D97706" radius={[5, 5, 0, 0]} maxBarSize={36} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -677,94 +968,183 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
 
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Pacientes na {activeUtiTab}</CardTitle>
-              <CardDescription>Agrupados por leito em ordem sequencial</CardDescription>
+          {/* Card B: Full-Width Symmetric Clinical Table */}
+          <Card className="border-slate-200/85 bg-white shadow-card overflow-hidden">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div>
+                    <div className="flex items-center gap-2.5">
+                      <CardTitle className="text-[15px] font-semibold text-slate-950">
+                        Pacientes na {activeUtiTab}
+                      </CardTitle>
+                      <Badge variant="info" className="font-mono tabular-nums whitespace-nowrap">
+                        {filteredPatients.length}
+                      </Badge>
+                    </div>
+                    <CardDescription className="text-xs text-slate-500 mt-0.5">
+                      Selecione um paciente para abrir a planilha de balanço hídrico
+                    </CardDescription>
+                  </div>
+                </div>
+              </div>
             </CardHeader>
-            <CardContent className="pt-2">
+            <CardContent className="p-0">
               {loading ? (
-                <div className="space-y-4">
-                  <Skeleton className="h-14 w-full" />
-                  <Skeleton className="h-14 w-full" />
-                  <Skeleton className="h-14 w-full" />
+                <div className="p-5 space-y-2.5">
+                  <Skeleton className="h-11 w-full rounded-lg" />
+                  <Skeleton className="h-11 w-full rounded-lg" />
+                  <Skeleton className="h-11 w-full rounded-lg" />
                 </div>
               ) : filteredPatients.length === 0 ? (
-                <div className="grid h-40 place-items-center rounded-lg border border-dashed border-slate-200 text-sm text-slate-500">
+                <div className="py-12 text-center text-sm text-slate-500">
                   Nenhum paciente cadastrado na {activeUtiTab}.
                 </div>
               ) : (
-                <ul className="divide-y divide-slate-100">
-                  {filteredPatients.map((patient) => {
-                    const severity = patient.balance ? severityOf(patient.balance.balance_ml) : null;
-                    return (
-                      <li key={patient.id} className="flex flex-col gap-3 py-3.5">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="rounded bg-hospital-100/70 px-2 py-0.5 font-mono text-xs font-bold text-hospital-900 border border-hospital-200 shrink-0">
-                                {patient.uti || "UTI 1"} · Leito {patient.bed}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left border-collapse">
+                    <thead className="bg-canvas/80 border-b border-slate-200/85 text-[11px] font-semibold uppercase tracking-[0.07em] text-slate-500">
+                      <tr>
+                        <th scope="col" className="py-2.5 px-4 font-semibold w-[110px] whitespace-nowrap">
+                          Leito
+                        </th>
+                        <th scope="col" className="py-2.5 px-4 font-semibold">
+                          Paciente
+                        </th>
+                        <th scope="col" className="py-2.5 px-4 font-semibold w-[130px] whitespace-nowrap">
+                          Prontuário
+                        </th>
+                        <th scope="col" className="py-2.5 px-4 font-semibold w-[150px] whitespace-nowrap">
+                          Status Clínico
+                        </th>
+                        <th scope="col" className="py-2.5 px-4 font-semibold w-[140px] text-right whitespace-nowrap">
+                          Saldo (24h)
+                        </th>
+                        <th scope="col" className="py-2.5 px-4 font-semibold w-[48px] text-right whitespace-nowrap">
+                          <span className="sr-only">Ação</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredPatients.map((patient) => {
+                        const severity = patient.balance ? severityOf(patient.balance.balance_ml) : null;
+                        const balanceMl = patient.balance?.balance_ml ?? 0;
+                        const balanceTone =
+                          balanceMl > 0
+                            ? "text-hospital-800 bg-hospital-50/80 ring-hospital-200/70"
+                            : balanceMl < 0
+                              ? "text-status-warning-fg bg-status-warning-bg/80 ring-status-warning-border"
+                              : "text-slate-700 bg-slate-100/80 ring-slate-200/80";
+
+                        return (
+                          <tr
+                            key={patient.id}
+                            onClick={() => router.push("/registros")}
+                            className="group cursor-pointer transition-colors hover:bg-canvas/75"
+                          >
+                            <td className="py-2.5 px-4 align-middle whitespace-nowrap w-[110px]">
+                              <span className="inline-flex items-center rounded-md bg-hospital-50 px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-hospital-800 ring-1 ring-inset ring-hospital-200/80 tabular-nums">
+                                LEITO {patient.bed}
                               </span>
-                              {patient.bed === "Remanejamento" && (
-                                <Badge variant="warning" className="text-[10px]">
-                                  Em buffer
+                            </td>
+
+                            <td className="py-2.5 px-4 align-middle min-w-[200px]">
+                              <div className="min-w-0">
+                                <p className="font-medium text-slate-900 truncate group-hover:text-hospital-900 transition-colors">
+                                  {patient.full_name}
+                                </p>
+                                {patient.qualitativeRecords && patient.qualitativeRecords.length > 0 && (
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {patient.qualitativeRecords.map((r) => (
+                                      <span
+                                        key={r.id}
+                                        title={r.notes || ""}
+                                        className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 ring-1 ring-inset ring-slate-200/70"
+                                      >
+                                        {formatCategory(r.category)}: {r.qualitative_value}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="py-2.5 px-4 align-middle w-[130px] whitespace-nowrap font-mono text-xs text-slate-600 tabular-nums">
+                              {patient.medical_record}
+                            </td>
+
+                            <td className="py-2.5 px-4 align-middle w-[150px] whitespace-nowrap">
+                              {severity ? (
+                                <Badge variant={severity} className="text-[11px] py-0.5 px-2 whitespace-nowrap">
+                                  <SeverityIcon variant={severity} />
+                                  {severityLabel[severity]}
+                                </Badge>
+                              ) : (
+                                <Badge variant="neutral" className="text-[11px] py-0.5 px-2 whitespace-nowrap">
+                                  Sem registro
                                 </Badge>
                               )}
-                            </div>
-                            <p className="truncate font-semibold text-slate-900 mt-1">{patient.full_name}</p>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                              Prontuário: <span className="font-mono text-slate-700">{patient.medical_record}</span>
-                              {patient.balance && (
-                                <>
-                                  {" · 24h: "}
-                                  <span className="font-semibold text-slate-800">{formatMl(patient.balance.balance_ml)}</span>
-                                </>
+                            </td>
+
+                            <td className="py-2.5 px-4 align-middle w-[140px] text-right whitespace-nowrap">
+                              {patient.balance ? (
+                                <span
+                                  className={`inline-flex items-center justify-end gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-semibold tabular-nums ring-1 ring-inset ${balanceTone}`}
+                                >
+                                  {balanceMl > 0 ? (
+                                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  ) : balanceMl < 0 ? (
+                                    <ArrowDownRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  ) : (
+                                    <Minus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  )}
+                                  {formatMl(patient.balance.balance_ml)}
+                                </span>
+                              ) : (
+                                <span className="font-mono text-xs text-slate-400">—</span>
                               )}
-                            </p>
-                          </div>
-                          {severity ? (
-                            <Badge variant={severity} className="shrink-0">
-                              <StatusDot variant={severity} />
-                              {severityLabel[severity]}
-                            </Badge>
-                          ) : (
-                            <Badge variant="neutral" className="shrink-0">Sem registro</Badge>
-                          )}
-                        </div>
-                        {patient.qualitativeRecords && patient.qualitativeRecords.length > 0 && (
-                          <div className="mt-1 border-t pt-2">
-                            <span className="text-xs font-medium text-muted-foreground">Registros Qualitativos (24h):</span>
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {patient.qualitativeRecords.map((r) => (
-                                <Badge key={r.id} className="font-semibold" variant="neutral" title={r.notes || ""}>
-                                  {formatCategory(r.category)}: {r.qualitative_value}
-                                </Badge>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                            </td>
+
+                            <td className="py-2.5 px-4 align-middle w-[48px] text-right whitespace-nowrap">
+                              <Link
+                                href="/registros"
+                                onClick={(e) => e.stopPropagation()}
+                                aria-label={`Abrir registros de ${patient.full_name}`}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-all group-hover:bg-hospital-50 group-hover:text-hospital-700 group-hover:translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hospital-600"
+                              >
+                                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </CardContent>
           </Card>
         </div>
       </div>
 
-      {/* Buffer Modals — rendered outside the card tree to avoid stacking context issues */}
+      {/* Buffer Modals */}
       <OccupyModal
         open={isOccupyModalOpen}
         uti={selectedModalUti}
         eligiblePatients={eligiblePatientsForOccupy}
-        onClose={() => { setIsOccupyModalOpen(false); setSelectedModalUti(""); }}
+        onClose={() => {
+          setIsOccupyModalOpen(false);
+          setSelectedModalUti("");
+        }}
         onSuccess={handleModalSuccess}
       />
       <ReleaseModal
         open={isReleaseModalOpen}
         uti={selectedModalUti}
-        onClose={() => { setIsReleaseModalOpen(false); setSelectedModalUti(""); }}
+        onClose={() => {
+          setIsReleaseModalOpen(false);
+          setSelectedModalUti("");
+        }}
         onSuccess={handleModalSuccess}
       />
     </AppShell>

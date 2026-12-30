@@ -23,6 +23,7 @@ class UserPublic(BaseModel):
     email: EmailStr | None = None
     phone: str | None = None
     role: UserRole
+    is_active: bool = True
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -40,6 +41,22 @@ class UserCreate(BaseModel):
         if v is not None and str(v).strip() == "":
             return None
         return v
+
+
+class UserUpdate(BaseModel):
+    username: str = Field(min_length=3, max_length=60)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        if v is None:
+            raise ValueError("O nome de usuário é obrigatório.")
+        s = str(v).strip().lower()
+        if not s:
+            raise ValueError("O nome de usuário não pode ser vazio.")
+        if any(ch.isspace() for ch in s):
+            raise ValueError("O nome de usuário não pode conter espaços.")
+        return s
 
 
 class PasswordResetRequest(BaseModel):

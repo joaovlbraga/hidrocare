@@ -3,14 +3,21 @@
 @tailwind utilities;
 
 @layer base {
-  * { @apply border-slate-200; }
+  * { @apply border-slate-200/85; }
   html { @apply scroll-smooth; }
-  body { @apply bg-slate-50 text-slate-900 antialiased font-sans selection:bg-hospital-100 selection:text-hospital-900; }
-  :focus-visible { @apply outline-none ring-2 ring-hospital-500 ring-offset-2 ring-offset-white; }
+  body { @apply bg-canvas text-slate-900 antialiased font-sans selection:bg-hospital-100 selection:text-hospital-900; }
+  :focus-visible { @apply outline-none ring-2 ring-hospital-600 ring-offset-2 ring-offset-white; }
   h1, h2, h3 { @apply tracking-tight; }
 }
 
 @layer utilities {
+  .tabular-nums { font-variant-numeric: tabular-nums; }
+  .clinical-grid-bg {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
   .scrollbar-thin { scrollbar-width: thin; scrollbar-color: theme("colors.slate.300") transparent; }
   .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
   .scrollbar-thin::-webkit-scrollbar-thumb { background-color: theme("colors.slate.300"); border-radius: 999px; }
