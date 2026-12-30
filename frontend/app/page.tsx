@@ -152,8 +152,21 @@ function formatMl(value: number) {
   return `${formatMlNumber(value)} mL`;
 }
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+/**
+ * Returns the active clinical shift date (YYYY-MM-DD) in the browser's local timezone.
+ * Clinical shifts run 07:00 -> 07:00, so between 00:00 and 06:59 local time the active
+ * shift is still yesterday's date. Uses local date parts instead of UTC toISOString()
+ * so late-evening hours (21:00-23:59 BRT) never jump ahead to tomorrow's empty shift.
+ */
+function getActiveShiftDateIso(): string {
+  const now = new Date();
+  if (now.getHours() < 7) {
+    now.setDate(now.getDate() - 1);
+  }
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function getCurrentShiftLabel() {
@@ -483,11 +496,12 @@ export default function DashboardPage() {
         apiFetch("/patients"),
         apiFetch("/patients/buffer"),
       ]);
+      const shiftDate = getActiveShiftDateIso();
       const withBalances = await Promise.all(
         list.map(async (patient: Patient) => {
           try {
             const balance: DailyBalance = await apiFetch(
-              `/balances/patients/${patient.id}/daily?target_date=${todayIso()}`
+              `/balances/patients/${patient.id}/daily?target_date=${shiftDate}`
             );
             const qualitativeRecords: FluidRecord[] = balance.qualitative_records || [];
             return { ...patient, balance, qualitativeRecords };
@@ -543,14 +557,19 @@ export default function DashboardPage() {
 
   const chartData = filteredPatients
     .filter((p): p is PatientBalance & { balance: DailyBalance } => p.balance !== null)
-    .map((p) => ({
-      label: `L.${p.bed}`,
-      bed: p.bed,
-      patientName: p.full_name,
-      entradas: p.balance.input_ml,
-      saidas: p.balance.output_ml,
-      saldo: p.balance.balance_ml,
-    }));
+    .map((p) => {
+      const entradas = Math.max(0, Number(p.balance.input_ml) || 0);
+      const saidas = Math.abs(Number(p.balance.output_ml) || 0);
+      const saldo = Number(p.balance.balance_ml) || 0;
+      return {
+        label: `L.${p.bed}`,
+        bed: p.bed,
+        patientName: p.full_name,
+        entradas,
+        saidas,
+        saldo,
+      };
+    });
 
   const allChartZero =
     chartData.length > 0 && chartData.every((row) => row.entradas === 0 && row.saidas === 0);
@@ -926,12 +945,17 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <div
-                  className="h-[250px]"
+                  className="relative h-[250px]"
                   role="img"
                   aria-label={`Gráfico de barras comparando entradas e saídas por leito na ${activeUtiTab}`}
                 >
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData} barGap={5} margin={{ top: 10, right: 12, left: 0, bottom: 2 }}>
+                    <BarChart
+                      key={activeUtiTab}
+                      data={chartData}
+                      barGap={5}
+                      margin={{ top: 10, right: 12, left: 0, bottom: 2 }}
+                    >
                       <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                       <ReferenceLine y={0} stroke="#cbd5e1" strokeWidth={1} />
                       <XAxis
@@ -963,6 +987,17 @@ export default function DashboardPage() {
                       <Bar dataKey="saidas" fill="#D97706" radius={[5, 5, 0, 0]} maxBarSize={36} />
                     </BarChart>
                   </ResponsiveContainer>
+                  {allChartZero && (
+                    <div
+                      role="status"
+                      className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 flex justify-center px-4"
+                    >
+                      <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200/90 bg-white/95 px-3.5 py-2 text-xs font-medium text-slate-600 shadow-sm backdrop-blur-sm">
+                        <Droplets className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                        <span>Nenhum lançamento de fluidos registrado nesta unidade na janela de 24h</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </CardContent>

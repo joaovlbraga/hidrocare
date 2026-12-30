@@ -52,7 +52,12 @@ def delete_record(record_id: int, db: Session = Depends(get_db), current_user: U
 
 
 @router.get("/patients/{patient_id}/daily", response_model=DailyBalance)
-def daily_balance(patient_id: int, target_date: date, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def daily_balance(
+    patient_id: int,
+    target_date: date | None = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
     try:
         return get_daily_balance(db, patient_id, target_date)
     except ValueError as exc:

@@ -7,7 +7,7 @@ from app.models import FluidDirection, FluidRecord, FluidType, Patient, User, Vi
 from app.schemas import FluidRecordCreate, FluidRecordUpdate
 from app.services.patients import get_real_patient
 from app.services.record_permissions import assert_can_create_at, assert_can_edit
-from app.utils.time_windows import get_clinical_shift_window
+from app.utils.time_windows import get_active_shift_date, get_clinical_shift_window
 
 SINGLE_VALUE_CATEGORIES = {
     FluidType.IV_HYDRATION,
@@ -155,14 +155,21 @@ def list_patient_records(db: Session, patient_id: int, target_date: date):
     return DailySpreadsheetData(fluids=fluids, vitals=vitals)
 
 
-def get_daily_balance(db: Session, patient_id: int, target_date: date):
+def get_daily_balance(db: Session, patient_id: int, target_date: date | None = None):
     from app.schemas import DailyBalance
     get_real_patient(db, patient_id)
-    start, end = get_clinical_shift_window(target_date)
+    effective_date = target_date if target_date is not None else get_active_shift_date()
+    start, end = get_clinical_shift_window(effective_date)
     totals = db.execute(
         select(
-            func.coalesce(func.sum(case((FluidRecord.direction == FluidDirection.INPUT, FluidRecord.volume_ml), else_=0)), 0),
-            func.coalesce(func.sum(case((FluidRecord.direction == FluidDirection.OUTPUT, FluidRecord.volume_ml), else_=0)), 0),
+            func.coalesce(
+                func.sum(case((FluidRecord.direction == FluidDirection.INPUT, func.abs(FluidRecord.volume_ml)), else_=0)),
+                0,
+            ),
+            func.coalesce(
+                func.sum(case((FluidRecord.direction == FluidDirection.OUTPUT, func.abs(FluidRecord.volume_ml)), else_=0)),
+                0,
+            ),
         )
         .where(
             FluidRecord.patient_id == patient_id,
@@ -173,8 +180,14 @@ def get_daily_balance(db: Session, patient_id: int, target_date: date):
 
     cum_totals = db.execute(
         select(
-            func.coalesce(func.sum(case((FluidRecord.direction == FluidDirection.INPUT, FluidRecord.volume_ml), else_=0)), 0),
-            func.coalesce(func.sum(case((FluidRecord.direction == FluidDirection.OUTPUT, FluidRecord.volume_ml), else_=0)), 0),
+            func.coalesce(
+                func.sum(case((FluidRecord.direction == FluidDirection.INPUT, func.abs(FluidRecord.volume_ml)), else_=0)),
+                0,
+            ),
+            func.coalesce(
+                func.sum(case((FluidRecord.direction == FluidDirection.OUTPUT, func.abs(FluidRecord.volume_ml)), else_=0)),
+                0,
+            ),
         ).where(FluidRecord.patient_id == patient_id, FluidRecord.occurred_at < end)
     ).one()
 
@@ -190,14 +203,14 @@ def get_daily_balance(db: Session, patient_id: int, target_date: date):
         .order_by(FluidRecord.occurred_at.asc(), FluidRecord.id.asc())
     ).all()
 
-    input_ml = int(totals[0])
-    output_ml = int(totals[1])
+    input_ml = int(round(float(totals[0])))
+    output_ml = int(round(float(totals[1])))
     balance_ml = input_ml - output_ml
     cumulative_balance = float(cum_totals[0] - cum_totals[1])
     status_str = "POSITIVO" if balance_ml > 0 else "NEGATIVO" if balance_ml < 0 else "ZERADO"
     return DailyBalance(
         patient_id=patient_id,
-        date=target_date,
+        date=effective_date,
         input_ml=input_ml,
         output_ml=output_ml,
         balance_ml=balance_ml,

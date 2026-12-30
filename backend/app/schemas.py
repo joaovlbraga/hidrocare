@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.models import FluidDirection, FluidType, UserRole
+from app.utils.time_windows import HOSPITAL_TZ
 
 
 class Token(BaseModel):
@@ -172,7 +173,7 @@ class FluidRecordCreate(BaseModel):
     @classmethod
     def normalize_timezone(cls, v: datetime) -> datetime:
         if v.tzinfo is not None:
-            return v.replace(tzinfo=None)
+            return v.astimezone(HOSPITAL_TZ).replace(tzinfo=None)
         return v
 
 
@@ -311,7 +312,7 @@ class VitalSignCreate(VitalSignBase):
     @classmethod
     def normalize_timezone(cls, v: datetime) -> datetime:
         if v.tzinfo is not None:
-            return v.replace(tzinfo=None)
+            return v.astimezone(HOSPITAL_TZ).replace(tzinfo=None)
         return v
 
 

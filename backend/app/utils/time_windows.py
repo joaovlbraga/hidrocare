@@ -1,4 +1,24 @@
 from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+HOSPITAL_TZ = ZoneInfo("America/Sao_Paulo")
+
+
+def get_active_shift_date(now: datetime | None = None) -> date:
+    """
+    Returns the target_date of the active 07:00-07:00 clinical shift in America/Sao_Paulo.
+    Between 00:00 and 06:59 local time, the active shift is still yesterday's shift.
+    """
+    if now is None:
+        local_now = datetime.now(HOSPITAL_TZ)
+    elif now.tzinfo is not None:
+        local_now = now.astimezone(HOSPITAL_TZ)
+    else:
+        local_now = now
+
+    if local_now.time() >= time(7, 0):
+        return local_now.date()
+    return local_now.date() - timedelta(days=1)
 
 
 def get_clinical_shift_window(target_date: date) -> tuple[datetime, datetime]:
